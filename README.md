@@ -1,6 +1,12 @@
 # ToolShare — Docker
 
-Le Compose racine lance trois services : le frontend React compile et servi par Nginx, l'API Express et MongoDB en replica set. Deux images applicatives sont construites : `toolshare-frontend:latest` et `toolshare-backend:latest`. MongoDB utilise l'image officielle et un volume persistant.
+Ce monorepo contient `Frontend/` (React/Vite) et `Backend/` (Express, ES Modules).
+Sur Render, le `dockerfile` racine construit **une seule image** : Express sert
+le frontend compile sur `/`, les pages React apres actualisation et l'API sous
+`/api`. MongoDB Atlas est configure uniquement avec les variables Render.
+
+Pour le developpement local, le Compose conserve trois services : React/Nginx,
+Express et MongoDB en replica set. Son volume MongoDB existant est conserve.
 
 ## Lancer
 
@@ -35,7 +41,9 @@ Ouvrir la base `toolshare`, puis les collections `utilisateurs`, `magasins`, `ma
 
 Le port 27018 est publie uniquement sur l'interface locale de la machine pour eviter le conflit avec un MongoDB Windows sur 27017. `directConnection=true` permet au client local d'utiliser le replica set dont le nom de membre interne est `mongo:27017`. Ne pas remplacer l'URI du backend Docker par `localhost:27018` : ce port sert aux outils sur la machine hote.
 
-Le Compose attend MongoDB et le backend en bonne sante avant de lancer le frontend. La commande depuis `Backend/` fonctionne egalement : son Compose inclut celui de la racine.
+Le Compose attend MongoDB et le backend en bonne sante avant de lancer le frontend.
+Pour cette plateforme complete, executer les commandes depuis la racine du
+monorepo. Le Compose de `Backend/` sert a lancer uniquement l'API et MongoDB.
 
 ```powershell
 # Logs
@@ -69,43 +77,123 @@ References : [Compose include](https://docs.docker.com/reference/compose-file/in
 
 ## CI/CD GitHub Actions et Render
 
-Le workflow [ci.yaml](.github/workflows/ci.yaml) utilise Node.js 24 et execute
-`npm ci`, le lint, les 25 tests navigateur Playwright et le build du frontend.
-Il se lance sur les push et pull requests vers `main`, ainsi que manuellement
-depuis l'onglet Actions. Les rapports Playwright sont conserves pendant 7 jours.
-Les tests simulent l'API : aucun backend ni MongoDB n'est necessaire dans la CI.
+Le workflow [ci.yaml](.github/workflows/ci.yaml) utilise Node.js 24 sur les push
+et pull requests vers `main`, ainsi que manuellement. Il execute trois jobs :
 
-Render lit directement les resultats GitHub Actions et deploie automatiquement
-`main` quand tous les checks du commit passent (`autoDeployTrigger: checksPass`).
-Un push sur `main`, y compris apres la fusion d'une pull request, lance donc la CI
-puis le deploiement. Une pull request vers `main` lance les checks sans modifier
-le site en production. Aucun deploy hook ni secret GitHub Render n'est requis.
+1. Frontend : installation verrouillee, lint, 25 tests Playwright et build Vite.
+   Les rapports navigateur sont conserves pendant 7 jours.
+2. Backend : syntaxe, validation du Compose local et tous les tests avec un
+   MongoDB 7 replica set temporaire. Les tests verifient aussi le service des
+   pages React et la conservation des erreurs JSON de l'API.
+3. Docker : build du `dockerfile` racine puis lancement de l'image avec une
+   base temporaire. Le smoke test controle `/health`, le HTML, les vrais
+   fichiers JS/CSS, le rechargement des pages React et les routes API.
 
-### Configuration initiale
+Ces bases de test sont isolees. La CI ne se connecte pas a MongoDB Atlas et ne
+recoit aucun identifiant de production. Les workflows situes dans
+`Backend/.github/` sont des fichiers historiques : GitHub execute uniquement
+le workflow de `.github/workflows/` a la racine de ce monorepo.
 
-1. Pousser ces fichiers sur GitHub. Dans Render, creer un **Blueprint** depuis
-   ce depot pour utiliser [render.yaml](render.yaml). Il configure un **Static
-   Site**, le dossier `Frontend`, la sortie `dist` et le fallback React Router.
-   Connecter le compte GitHub a Render et autoriser l'acces au depot : le mode
-   auto-deploy necessite cette connexion GitHub, pas seulement une URL de depot
-   public. Pour un Static Site existant, appliquer les memes parametres, choisir
-   la branche **main** et regler **Auto-Deploy > After CI Checks Pass**.
-2. Renseigner `VITE_API_URL` dans Render avec l'URL HTTPS publique de l'API,
-   par exemple `https://votre-api.onrender.com/api`. Cette valeur est publique
-   et integree au JavaScript pendant le build. Ne pas y placer de secret.
-   Le chemin `/api` utilise en local ne joint pas le backend sur un Static Site.
-3. Le backend est un depot et un service separes. Sur ce service, ajouter
-   l'origine HTTPS du frontend dans `CORS_ORIGINS` (origines separees par des
-   virgules, sans chemin ni slash final). Configurer aussi sa connexion MongoDB
-   et ses secrets sur le service backend.
-4. Pousser un commit sur `main` ou fusionner une pull request vers `main`.
-   GitHub Actions execute les verifications ; Render attend leur succes avant
-   de reconstruire et deployer le frontend. Un check en echec bloque le
-   deploiement automatique.
+### Configuration du service Render existant
 
-Les checks sont visibles dans GitHub Actions. Le build et le deploiement sont
-visibles dans le tableau de bord Render. Render reconstruit le frontend avec ses
-propres variables ; le succes de la CI ne garantit pas celui du build Render.
+Conserver **un seul Web Service** avec ces parametres, aussi definis dans
+[render.yaml](render.yaml) :
+
+| Parametre | Valeur |
+| --- | --- |
+| Repository | `abdessamadelouarrag/ToolShare-FrontEnd` via le compte GitHub connecte |
+| Branch | `main` |
+| Runtime | Docker |
+| Root Directory | Vide (racine du depot) |
+| Dockerfile Path | `./dockerfile` (minuscules) |
+| Docker Build Context | `.` |
+| Docker Command | Vide, pour utiliser le `CMD` de l'image |
+| Region / Instance | Virginia / Free |
+| Health Check Path | `/health` |
+| Auto-Deploy | After CI Checks Pass |
+
+Appliquer ces parametres au service deja associe a
+`https://toolshare-frontend-hf7l.onrender.com`. Aucun deuxieme service ni Static
+Site n'est necessaire. Si un Blueprint est utilise, synchroniser le fichier
+racine ; le fichier `Backend/render.yaml` correspond a l'ancien deploiement
+API seule et ne doit pas etre utilise pour cette application complete.
+
+### Variables Render
+
+| Variable | Usage |
+| --- | --- |
+| `NODE_ENV` | `production` |
+| `PORT` | `10000`, utilise aussi par le health check |
+| `MONGO_URI` | Connexion MongoDB Atlas privee, avec la base ToolShare ; renseigner uniquement dans Render |
+| `JWT_SECRET` | Secret prive stable ; le Blueprint genere une valeur si elle n'existe pas deja |
+| `CORS_ORIGINS` | Facultatif pour cette URL unique ; seulement si un autre client/origine doit appeler l'API |
+
+Le frontend utilise `/api` sur la meme origine : aucune URL localhost ni URL
+d'un second service n'est requise en production. Le Dockerfile impose
+`VITE_API_URL=/api` pendant la compilation. Une variable Render
+`VITE_API_URL` n'est pas necessaire. Ne pas utiliser `mongo:27017` ni localhost
+dans `MONGO_URI` sur Render ; ces adresses restent reservees au local.
+
+Conserver la connexion Atlas existante et ses autorisations reseau pour les IP
+sortantes du service. Ne jamais placer ses identifiants dans Git ou dans un
+build argument. Les `.env`, dependances locales et rapports de test sont exclus
+du contexte Docker par `.dockerignore`. Le code backend copie dans
+l'image est limite a `server.js` et `src/`, avec les dependances de production ; le frontend
+compile est copie depuis `Frontend/dist` vers `/app/backend/public`.
+
+### Verification et publication apres revue
+
+La cause de l'ecran JSON etait l'ordre des middlewares dans `Backend/server.js` :
+le handler 404 repondait avant `express.static` et le fallback React. Les imports
+ESM sont deja compatibles avec `type: module`; les chemins de fichiers utilisent
+`fileURLToPath(import.meta.url)` et aucun `require` ni `__dirname` CommonJS.
+
+Verifications locales executees sur ce correctif : 39 tests backend reussis
+avec un replica set isole, 25 tests navigateur reussis, lint et build frontend
+reussis, build Docker racine reussi. Le conteneur complet a servi les pages et
+assets ; installation, connexion, creation/lecture/modification de magasins,
+creation de materiel, reservation et annulation ont reussi sur sa base jetable.
+Une connexion navigateur reelle a ensuite ouvert l'espace administrateur.
+
+Observations restantes : le lint signale trois warnings React deja presents
+dans `DataStates.jsx` et `Register.jsx`. L'audit npm des dependances backend de
+production signale deux packages avec des vulnerabilites de severite haute
+(`body-parser` et `mongoose`). Les versions de dependances n'ont pas ete modifiees
+dans ce correctif de routage et de deploiement.
+
+Le `/health` public a repondu 200 avec `database: connected` avant deploiement du
+correctif. Aucun CRUD de production n'a ete effectue et aucune donnee existante
+n'a ete supprimee. Ces tests locaux ne remplacent pas la verification du futur
+deploiement Render apres publication.
+
+Pour reproduire les tests :
+
+```powershell
+npm --prefix Frontend run lint
+npm --prefix Frontend run build
+$env:MONGOD_BINARY = 'C:\Program Files\MongoDB\Server\9.0\bin\mongod.exe'
+npm --prefix Backend run test:integration
+$env:PLAYWRIGHT_PORT = '42873' # Facultatif si le port par defaut 4174 est occupe
+npm --prefix Frontend run test:e2e
+docker build --file dockerfile --tag toolshare-review:local .
+```
+
+Pour verifier et publier ce correctif apres revue :
+
+```powershell
+git diff --check
+git diff
+git switch -c fix/render-single-service
+git add -- .dockerignore .gitignore dockerfile render.yaml README.md .github/workflows/ci.yaml .github/scripts/start-mongo.sh .github/scripts/smoke-app.mjs Backend/server.js Backend/test/frontend.test.js Frontend/playwright.config.js
+git commit -m "TF-37 Serve React and API in one Render Docker service #Done"
+git push -u origin fix/render-single-service
+```
+
+Ouvrir une pull request vers `main`, attendre les trois jobs CI puis fusionner.
+Render attend leurs resultats avant de deployer automatiquement `main`.
+Apres le deploy, verifier `/`, `/login`, `/api/installation/status` et `/health`
+sur la meme URL. Ne pas reinitialiser la base Atlas deja utilisee.
 
 Documentation : [Deploiement apres la CI](https://render.com/docs/deploys#integrating-with-ci),
+[Docker sur Render](https://render.com/docs/docker),
 [Blueprints](https://render.com/docs/blueprint-spec).

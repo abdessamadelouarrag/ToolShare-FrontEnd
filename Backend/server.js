@@ -1,7 +1,8 @@
 import "dotenv/config";
 import express from "express";
 import mongoose from "mongoose";
-import {pathToFileURL} from "node:url";
+import {fileURLToPath, pathToFileURL} from "node:url";
+import path from "node:path";
 import connectDB from "./src/config/db.js";
 import authRouter from "./src/routes/authRouter.js";
 import profileRouter from "./src/routes/profileRouter.js";
@@ -16,47 +17,58 @@ import reservationRouter from './src/routes/reservationRouter.js';
 import utilisateurRouter from './src/routes/utilisateurRouter.js';
 import {dashboard} from './src/controllers/dashboardController.js';
 import './src/models/index.js';
-import path from "path";
-import { fileURLToPath } from "url";
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-const app = express();
+const publicDirectory = fileURLToPath(new URL('./public/', import.meta.url));
 const port = process.env.PORT || 3000;
 
-app.use(cors);
-app.use(express.json({limit: '100kb'}));
+export function createApp({frontendDirectory = publicDirectory} = {}) {
+    const app = express();
+    const indexPath = path.join(frontendDirectory, 'index.html');
 
-app.get("/api", (req, res) => {
-    res.json({ message: "Welcome To ToolShare" });
-});
+    app.use(cors);
+    app.use(express.json({limit: '100kb'}));
 
-app.get("/health", (req, res) => {
-    const connected = mongoose.connection.readyState === 1;
-    res.status(connected ? 200 : 503).json({
-        status : connected ? "ok" : "unavailable",
-        database : connected ? "connected" : "disconnected"
+    app.get("/api", (req, res) => {
+        res.json({message: "Welcome To ToolShare"});
     });
-});
 
-app.use("/api/auth", authRouter);
-app.use("/api/profile", profileRouter);
-app.use("/api/installation", installationRouter);
-app.use('/api/magasins', verifyToken, magasinRouter);
-app.use('/api/materiels', verifyToken, materielRouter);
-app.use('/api/reservations', verifyToken, reservationRouter);
-app.use('/api/utilisateurs', verifyToken, utilisateurRouter);
-app.get('/api/dashboard', verifyToken, allowRoles('ADMIN', 'GESTIONNAIRE'), dashboard);
-app.use((req, res) => res.status(404).json({message_error: 'Route introuvable.'}));
-app.use(errorHandler);
+    app.get("/health", (req, res) => {
+        const connected = mongoose.connection.readyState === 1;
+        res.status(connected ? 200 : 503).json({
+            status: connected ? "ok" : "unavailable",
+            database: connected ? "connected" : "disconnected"
+        });
+    });
 
-//render
-app.use(express.static(path.join(__dirname, "public")));
+    app.use("/api/auth", authRouter);
+    app.use("/api/profile", profileRouter);
+    app.use("/api/installation", installationRouter);
+    app.use('/api/magasins', verifyToken, magasinRouter);
+    app.use('/api/materiels', verifyToken, materielRouter);
+    app.use('/api/reservations', verifyToken, reservationRouter);
+    app.use('/api/utilisateurs', verifyToken, utilisateurRouter);
+    app.get('/api/dashboard', verifyToken, allowRoles('ADMIN', 'GESTIONNAIRE'), dashboard);
 
-app.get(/^(?!\/api(?:\/|$)).*/, (req, res) => {
-    res.sendFile(path.join(__dirname, "public", "index.html"));
-});
+    // The Vite build must be served before the final 404 handler.
+    app.use(express.static(frontendDirectory, {
+        setHeaders(res, filename) {
+            if (filename === indexPath) res.set('Cache-Control', 'no-cache');
+        },
+    }));
+    // React owns page URLs; API, health and missing assets keep their HTTP errors.
+    app.get(/^(?!\/(?:api|health|assets)(?:\/|$)).*/, (req, res, next) => {
+        if (path.extname(req.path)) return next();
+        res.sendFile(indexPath, {headers: {'Cache-Control': 'no-cache'}}, error => {
+            if (!error) return;
+            if (error.status === 404 || error.code === 'ENOENT') return next();
+            next(error);
+        });
+    });
+    app.use((req, res) => res.status(404).json({message_error: 'Route introuvable.'}));
+    app.use(errorHandler);
+    return app;
+}
+
+const app = createApp();
 
 async function startServer(){
     try{

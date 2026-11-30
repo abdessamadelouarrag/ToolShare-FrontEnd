@@ -1,20 +1,21 @@
 services:
   - type: web
     name: toolshare-frontend
-    runtime: static
+    runtime: docker
+    plan: free
+    region: virginia
     branch: main
-    rootDir: Frontend
-    buildCommand: npm ci --include=dev && npm run build
-    staticPublishPath: ./dist
-    # Render automatically deploys main after GitHub Actions checks pass.
+    dockerfilePath: ./dockerfile
+    dockerContext: .
     autoDeployTrigger: checksPass
+    healthCheckPath: /health
     envVars:
-      - key: NODE_VERSION
-        value: '24'
-      # Public HTTPS backend API URL, including /api. Set in Render.
-      - key: VITE_API_URL
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: '10000'
+      - key: JWT_SECRET
+        generateValue: true
+      # MongoDB Atlas connection string; entered only in Render.
+      - key: MONGO_URI
         sync: false
-    routes:
-      - type: rewrite
-        source: /*
-        destination: /index.html

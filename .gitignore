@@ -8,3 +8,6 @@ playwright-report/
 .env.*
 !.env.example
 *.log
+
+# Generated frontend files in the combined application image.
+/Backend/public/
