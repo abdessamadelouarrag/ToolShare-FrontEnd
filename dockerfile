@@ -1,30 +1,27 @@
 
-# Build du Frontend
-# ==============================
+# STAGE 1 : Build Frontend
 FROM node:22-alpine AS frontend-build
 
 WORKDIR /app/frontend
 
-COPY frontend/package*.json ./
+COPY Frontend/package*.json ./
 
 RUN npm ci
 
-COPY frontend/ .
+COPY Frontend/ .
 
 RUN npm run build
 
-
-# Backend et front
-# ==============================
+# STAGE 2 : Backend + Frontend
 FROM node:22-alpine
 
 WORKDIR /app/backend
 
-COPY backend/package*.json ./
+COPY Backend/package*.json ./
 
 RUN npm ci --omit=dev
 
-COPY backend/ .
+COPY Backend/ .
 
 COPY --from=frontend-build /app/frontend/dist ./public
 
