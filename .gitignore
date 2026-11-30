@@ -1,5 +1,3 @@
-# The backend has its own repository and commit history.
-/Backend/
 
 # Local dependencies, build output, test artifacts, and secrets.
 node_modules/
