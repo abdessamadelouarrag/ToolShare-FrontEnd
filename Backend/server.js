@@ -16,15 +16,17 @@ import reservationRouter from './src/routes/reservationRouter.js';
 import utilisateurRouter from './src/routes/utilisateurRouter.js';
 import {dashboard} from './src/controllers/dashboardController.js';
 import './src/models/index.js';
-const path = require("path");
+import path from "path";
+import { fileURLToPath } from "url";
 
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 const app = express();
 const port = process.env.PORT || 3000;
 
 app.use(cors);
 app.use(express.json({limit: '100kb'}));
-app.use(express.static(path.join(__dirname, "public")));
 
 app.get("/api", (req, res) => {
     res.json({ message: "Welcome To ToolShare" });
