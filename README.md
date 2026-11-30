@@ -66,3 +66,46 @@ Avec MongoDB local en replica set et `Backend/.env` configure : lancer `npm run 
 Les contrats des endpoints et les tests backend sont documentes dans [Backend/README.md](Backend/README.md).
 
 References : [Compose include](https://docs.docker.com/reference/compose-file/include/) et [variables Vite au build](https://vite.dev/guide/env-and-mode).
+
+## CI/CD GitHub Actions et Render
+
+Le workflow [ci.yaml](.github/workflows/ci.yaml) utilise Node.js 24 et execute
+`npm ci`, le lint, les 25 tests navigateur Playwright et le build du frontend.
+Il se lance sur les push et pull requests vers `main`, ainsi que manuellement
+depuis l'onglet Actions. Les rapports Playwright sont conserves pendant 7 jours.
+Les tests simulent l'API : aucun backend ni MongoDB n'est necessaire dans la CI.
+
+Render lit directement les resultats GitHub Actions et deploie automatiquement
+`main` quand tous les checks du commit passent (`autoDeployTrigger: checksPass`).
+Un push sur `main`, y compris apres la fusion d'une pull request, lance donc la CI
+puis le deploiement. Une pull request vers `main` lance les checks sans modifier
+le site en production. Aucun deploy hook ni secret GitHub Render n'est requis.
+
+### Configuration initiale
+
+1. Pousser ces fichiers sur GitHub. Dans Render, creer un **Blueprint** depuis
+   ce depot pour utiliser [render.yaml](render.yaml). Il configure un **Static
+   Site**, le dossier `Frontend`, la sortie `dist` et le fallback React Router.
+   Connecter le compte GitHub a Render et autoriser l'acces au depot : le mode
+   auto-deploy necessite cette connexion GitHub, pas seulement une URL de depot
+   public. Pour un Static Site existant, appliquer les memes parametres, choisir
+   la branche **main** et regler **Auto-Deploy > After CI Checks Pass**.
+2. Renseigner `VITE_API_URL` dans Render avec l'URL HTTPS publique de l'API,
+   par exemple `https://votre-api.onrender.com/api`. Cette valeur est publique
+   et integree au JavaScript pendant le build. Ne pas y placer de secret.
+   Le chemin `/api` utilise en local ne joint pas le backend sur un Static Site.
+3. Le backend est un depot et un service separes. Sur ce service, ajouter
+   l'origine HTTPS du frontend dans `CORS_ORIGINS` (origines separees par des
+   virgules, sans chemin ni slash final). Configurer aussi sa connexion MongoDB
+   et ses secrets sur le service backend.
+4. Pousser un commit sur `main` ou fusionner une pull request vers `main`.
+   GitHub Actions execute les verifications ; Render attend leur succes avant
+   de reconstruire et deployer le frontend. Un check en echec bloque le
+   deploiement automatique.
+
+Les checks sont visibles dans GitHub Actions. Le build et le deploiement sont
+visibles dans le tableau de bord Render. Render reconstruit le frontend avec ses
+propres variables ; le succes de la CI ne garantit pas celui du build Render.
+
+Documentation : [Deploiement apres la CI](https://render.com/docs/deploys#integrating-with-ci),
+[Blueprints](https://render.com/docs/blueprint-spec).

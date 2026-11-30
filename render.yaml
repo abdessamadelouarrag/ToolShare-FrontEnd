@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: toolshare-frontend
+    runtime: static
+    branch: main
+    rootDir: Frontend
+    buildCommand: npm ci --include=dev && npm run build
+    staticPublishPath: ./dist
+    # Render automatically deploys main after GitHub Actions checks pass.
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: NODE_VERSION
+        value: '24'
+      # Public HTTPS backend API URL, including /api. Set in Render.
+      - key: VITE_API_URL
+        sync: false
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
